@@ -673,10 +673,10 @@ function CustomisableSleepScreen:_installScreensaverHook()
                 pcall(function()
                     deferred = require("css_lockscreen").deferralApplies(css._lock_slept_at, css._lock_was_locked)
                 end)
-                if not deferred then
-                    return
-                end
-                UIManager:close(gate)
+                -- Woken without a tap: close the sleep screen now rather than leaving it up
+                -- until the screen is touched (issue #43), and show the PIN pad unless
+                -- deferred locking applies.
+                css:_releaseLockGate(gate, ss_self, deferred)
             end
             css._lock_gate = nil
         end
@@ -862,7 +862,7 @@ function CustomisableSleepScreen:_installLockGate(ss_self)
     end
 end
 
-function CustomisableSleepScreen:_releaseLockGate(gate, ss_self)
+function CustomisableSleepScreen:_releaseLockGate(gate, ss_self, skip_pad)
     if self._lock_gate ~= gate then return end
     self._lock_gate = nil
 
@@ -880,6 +880,11 @@ function CustomisableSleepScreen:_releaseLockGate(gate, ss_self)
         sleep_widget:onClose()
     else
         ss_self:cleanup()
+    end
+
+    if skip_pad then
+        if night_state then pcall(function() getRender().restoreNightMode(night_state) end) end
+        return
     end
 
     local ok, err = pcall(function() require("css_lockscreen").showUnlock(night_state) end)
