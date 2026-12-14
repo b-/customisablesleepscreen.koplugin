@@ -40,7 +40,8 @@ local function makeAlphaWidget(widget, alpha)
         local sz = self[1]:getSize()
         if not self.private_bb
         or self.private_bb:getWidth()  ~= sz.w
-        or self.private_bb:getHeight() ~= sz.h then
+        or self.private_bb:getHeight() ~= sz.h
+        or self.private_bb:getType()   ~= bb:getType() then
             if self.private_bb then self.private_bb:free() end
             self.private_bb = Blitbuffer.new(sz.w, sz.h, bb:getType())
         end

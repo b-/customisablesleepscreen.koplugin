@@ -15,6 +15,7 @@ local Dispatcher            = require("dispatcher")
 local Screensaver           = require("ui/screensaver")
 local UIManager             = require("ui/uimanager")
 local ScreenSaverWidget     = require("ui/widget/screensaverwidget")
+local Blitbuffer            = require("ffi/blitbuffer")
 local WidgetContainer       = require("ui/widget/container/widgetcontainer")
 
 local _           = require("gettext")
@@ -743,46 +744,7 @@ function CustomisableSleepScreen:_installScreensaverHook()
         ib.freeTrackedBBs()
         collectgarbage("collect")
 
-        local ReaderUI = getReaderUI()
-        local ui       = ReaderUI and ReaderUI.instance
-        local widget   = nil
-
-        if ui and ui.document then
-
-            if ui.statistics and ui.statistics.id_curr_book then
-                local avg_time_before = ui.statistics.avg_time
-                pcall(function() ui.statistics:insertDB(ui.statistics.id_curr_book) end)
-                ui.statistics.avg_time = avg_time_before
-            end
-
-            if ui.doc_settings then
-                pcall(function() ui.doc_settings:flush() end)
-            end
-
-            local state     = ui.view and ui.view.state
-            local book_data = ib.collectBookData(ui, state)
-
-            if book_data then
-                ib.saveLastBookData(book_data)
-                widget = ib.buildInfoBox(ui, state, book_data)
-            end
-        else
-            local render_ref = require("css_infobox_render")
-            local fm_alt_mode = render_ref.getSetting("FM_ALT_MODE")
-            if fm_alt_mode then
-                widget = ib.buildFileManagerBackground()
-            else
-                local book_data = ib.loadLastBookData()
-                if book_data then
-                    widget = ib.buildInfoBox(nil, nil, book_data)
-                else
-                    UIManager:show(require("ui/widget/infomessage"):new {
-                        text    = _("Customisable Sleep Screen: no book data found.\n\nOpen a book and trigger the sleep screen at least once before it will work in the file manager."),
-                    })
-                end
-            end
-        end
-
+        local widget = css:_buildSleepWidget(false)
         if not widget then return css._screensaver_hook:raw_call(ss_self) end
 
         pcall(function() require("css_infobox_background").keepSleepBackground() end)
@@ -801,6 +763,7 @@ function CustomisableSleepScreen:_installScreensaverHook()
 
         ss_self.screensaver_widget.modal    = true
         ss_self.screensaver_widget.dithered = true
+        css:_captureSleepSnapshot(ss_self.screensaver_widget)
 
         UIManager:show(ss_self.screensaver_widget, "full")
 
@@ -828,6 +791,113 @@ function CustomisableSleepScreen:_installScreensaverHook()
         css:_installLockGate(ss_self)
         return result
     end)
+end
+
+-- Builds the sleep screen widget from the current book and reader state.
+-- for_wake: rebuild only to draw the wake pad background, so the time and battery
+-- cards are current. This skips the side effects of a normal sleep (statistics,
+-- doc settings, saved book data).
+function CustomisableSleepScreen:_buildSleepWidget(for_wake)
+    local ib       = getInfobox()
+    local ReaderUI = getReaderUI()
+    local ui       = ReaderUI and ReaderUI.instance
+    local widget   = nil
+
+    if ui and ui.document then
+
+        if not for_wake and ui.statistics and ui.statistics.id_curr_book then
+            local avg_time_before = ui.statistics.avg_time
+            pcall(function() ui.statistics:insertDB(ui.statistics.id_curr_book) end)
+            ui.statistics.avg_time = avg_time_before
+        end
+
+        if not for_wake and ui.doc_settings then
+            pcall(function() ui.doc_settings:flush() end)
+        end
+
+        local state     = ui.view and ui.view.state
+        local book_data = ib.collectBookData(ui, state)
+
+        if book_data then
+            if not for_wake then ib.saveLastBookData(book_data) end
+            widget = ib.buildInfoBox(ui, state, book_data)
+        end
+    else
+        local render_ref = require("css_infobox_render")
+        local fm_alt_mode = render_ref.getSetting("FM_ALT_MODE")
+        if fm_alt_mode then
+            widget = ib.buildFileManagerBackground()
+        else
+            local book_data = ib.loadLastBookData()
+            if book_data then
+                widget = ib.buildInfoBox(nil, nil, book_data)
+            else
+                if not for_wake then UIManager:show(require("ui/widget/infomessage"):new {
+                    text    = _("Customisable Sleep Screen: no book data found.\n\nOpen a book and trigger the sleep screen at least once before it will work in the file manager."),
+                })
+                end
+            end
+        end
+    end
+    return widget
+end
+
+-- Sleep screen render kept for the wake pad
+
+-- Renders the sleep screen into its own buffer while it is being built, so the wake
+-- pad shows exactly what the sleep screen drew. Reading the framebuffer on wake is
+-- unreliable: it may already show a repaint or the anti-ghosting flash.
+-- Paints a widget into a new screen-sized buffer, with night mode suppressed as it is
+-- for the sleep screen. Returns the buffer, or nil if painting failed. The buffer has
+-- the screen's own type: widgets may cache buffers typed after the first target they
+-- paint into, and a type that differs from the screen's aborts the reader when the
+-- same widget is later painted to the screen.
+function CustomisableSleepScreen:_renderSleepWidget(widget)
+    local ok, buf = pcall(function()
+        local sz = Device.screen:getSize()
+        local bb = Blitbuffer.new(sz.w, sz.h, Device.screen.bb:getType())
+        bb:fill(Blitbuffer.COLOR_WHITE)
+        local FrameContainer = require("ui/widget/container/framecontainer")
+        local frame = FrameContainer:new { bordersize = 0, padding = 0, widget }
+        local night_state = getRender().suppressNightMode()
+        local ok_paint, err = pcall(frame.paintTo, frame, bb, 0, 0)
+        getRender().restoreNightMode(night_state)
+        if not ok_paint then error(err) end
+        return bb
+    end)
+    if ok then return buf end
+    logger.warn("[Customisable Sleep Screen] sleep screen render failed: " .. tostring(buf))
+    return nil
+end
+
+-- Keeps the sleep screen as it was drawn when it was built: the fallback for the wake pad.
+function CustomisableSleepScreen:_captureSleepSnapshot(sleep_widget)
+    self:_freeSleepSnapshot()
+    self._sleep_snapshot = self:_renderSleepWidget(sleep_widget)
+end
+
+-- Rebuilds the sleep screen now, so the time and battery cards are current on wake.
+-- The image buffers it allocates are freed once it has been rendered.
+function CustomisableSleepScreen:_renderFreshSleepWidget()
+    local ib = getInfobox()
+    local scope = ib.beginTrackingScope()
+    local ok, bb = pcall(function()
+        local widget = self:_buildSleepWidget(true)
+        if not widget then return nil end
+        return self:_renderSleepWidget(widget)
+    end)
+    ib.endTrackingScope(scope)
+    ib.restorePatches()
+    if ok then return bb end
+    logger.warn("[Customisable Sleep Screen] wake rebuild failed: " .. tostring(bb))
+    return nil
+end
+
+function CustomisableSleepScreen:_freeSleepSnapshot()
+    if self._sleep_snapshot then
+        pcall(self._sleep_snapshot.free, self._sleep_snapshot)
+        self._sleep_snapshot = nil
+    end
 end
 
 -- Optional passcode lock
@@ -874,8 +944,22 @@ function CustomisableSleepScreen:_releaseLockGate(gate, ss_self, skip_pad)
     local night_state = self._night_mode_state
     self._night_mode_state = nil
 
-    UIManager:close(gate)
+    local lock = require("css_lockscreen")
     local sleep_widget = ss_self.screensaver_widget
+
+    -- Use the sleep screen render (cards included), but only when our sleep screen is
+    -- what is actually on screen. Otherwise there is no snapshot and the pad falls back
+    -- to its normal background.
+    local snapshot
+    if not skip_pad and sleep_widget and UIManager:isWidgetShown(sleep_widget)
+       and G_reader_settings:readSetting("screensaver_type") == "customisable_ss" then
+        local render = self:_renderFreshSleepWidget() or self._sleep_snapshot
+        pcall(function() snapshot = lock.snapshotSleepScreen(render) end)
+        if render ~= self._sleep_snapshot and render then pcall(render.free, render) end
+    end
+    self:_freeSleepSnapshot()
+
+    UIManager:close(gate)
     if sleep_widget then
         sleep_widget:onClose()
     else
@@ -887,7 +971,7 @@ function CustomisableSleepScreen:_releaseLockGate(gate, ss_self, skip_pad)
         return
     end
 
-    local ok, err = pcall(function() require("css_lockscreen").showUnlock(night_state) end)
+    local ok, err = pcall(function() lock.showUnlock(night_state, snapshot) end)
     if not ok then
         logger.warn("[Customisable Sleep Screen] passcode pad failed: " .. tostring(err))
         if night_state then pcall(function() getRender().restoreNightMode(night_state) end) end

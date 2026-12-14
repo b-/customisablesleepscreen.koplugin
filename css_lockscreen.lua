@@ -760,8 +760,30 @@ local function antiGhostingFlash()
     return flashed
 end
 
-local function showUnlock(night_state)
+-- Copy of the sleep screen (cards included) rendered when it was built, used as the
+-- pad background when waking. `src` is that render; with none, there is no snapshot.
+local function snapshotSleepScreen(src)
+    if setting("LOCK_BG_TYPE") ~= "sleep" or not src then return nil end
+    -- A transparent sleep background would show whatever was under it (e.g. a book page).
+    if setting("BG_TYPE") == "transparent" then return nil end
+    local ok, copy = pcall(function() return src:copy() end)
+    if not ok or not copy then return nil end
+    local mean, _spread = sampleLuminance(copy)
+    local ink_light = wantsLightInk(mean)
+    return {
+        bb        = copy,
+        color     = Blitbuffer.COLOR_WHITE,
+        ink_light = ink_light,
+        ink       = ink_light and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK,
+        -- Solid panel behind the keypad keeps the digits readable over the cards.
+        needs_panel = true,
+    }
+end
+
+local function showUnlock(night_state, background)
     if active_unlock_pad and UIManager:isWidgetShown(active_unlock_pad) then
+        -- The pad already on screen keeps its own background; free the unused snapshot.
+        if background and background.bb then pcall(background.bb.free, background.bb) end
         local flashed = antiGhostingFlash()
         active_unlock_pad:reset()
         if flashed then UIManager:setDirty(active_unlock_pad, "full") end
@@ -778,6 +800,7 @@ local function showUnlock(night_state)
 
     local pad = PinPad:new{
         _night_state = night_state,
+        background   = background,
         owner_text   = setting("LOCK_OWNER_MESSAGE"),
         prompt       = PROMPT_ENTER(),
         allow_cancel = true,
@@ -1019,6 +1042,7 @@ return {
     hasPin     = hasPin,
     isEnabled  = isEnabled,
     showUnlock = showUnlock,
+    snapshotSleepScreen = snapshotSleepScreen,
     durationText = durationText,
     lockOnLaunch = lockOnLaunch,
     applyResetFile = applyResetFile,
