@@ -198,6 +198,30 @@ local MAX_OWNER_LINES = 3
 
 local UNLOCKED_DELAY = 0.5
 
+-- Pad position and size (user settings). Offsets are in reference units,
+-- scaled with the layout so they look the same on every screen size.
+local PAD_ORIGINS = {
+    center = { "center", "center" }, n  = { "center", "top" },    ne = { "right", "top" },
+    e      = { "right",  "center" }, se = { "right",  "bottom" }, s  = { "center", "bottom" },
+    sw     = { "left",   "bottom" }, w  = { "left",   "center" }, nw = { "left",   "top" },
+}
+local PAD_OFFSET_LIMIT = 400
+local PAD_SCALE_MIN    = 50
+local PAD_SCALE_MAX    = 150
+local PAD_MARGIN_REF   = 24
+
+-- Shift that moves a box (at box_pos, length box_len) to the given alignment; 0 for centre.
+local function alignShift(align, screen_len, box_pos, box_len, margin)
+    if align == "center" then return 0 end
+    local target = (align == "left" or align == "top") and margin or (screen_len - box_len - margin)
+    return target - box_pos
+end
+
+-- Clamp a shift so the box stays fully on screen.
+local function clampShift(shift, screen_len, box_pos, box_len)
+    return math.max(-box_pos, math.min(screen_len - box_len - box_pos, shift))
+end
+
 -- PIN pad
 
 local PinPad = InputContainer:extend{
@@ -328,7 +352,8 @@ function PinPad:init()
         self.ges_events.Pan   = { GestureRange:new{ ges = "pan",   range = full } }
     end
 
-    local s = math.min(w / REF_W, h / REF_H)
+    local user_scale = math.max(PAD_SCALE_MIN, math.min(PAD_SCALE_MAX, tonumber(setting("LOCK_PAD_SCALE")) or 100))
+    local s = math.min(w / REF_W, h / REF_H) * user_scale / 100
     local function px(v) return math.max(1, math.floor(v * s + 0.5)) end
     self.px = px
 
@@ -411,6 +436,19 @@ function PinPad:init()
         r = px(36),
     }
 
+    -- Anchor the content box to the chosen point of the screen, then apply the offsets.
+    local box    = { x = cx - half_w, y = off_y + content_top, w = 2 * half_w, h = content_bottom - content_top }
+    local origin = PAD_ORIGINS[setting("LOCK_PAD_ORIGIN")] or PAD_ORIGINS.center
+    local margin = px(PAD_MARGIN_REF)
+    local function offsetPx(key)
+        local v = math.max(-PAD_OFFSET_LIMIT, math.min(PAD_OFFSET_LIMIT, tonumber(setting(key)) or 0))
+        return math.floor(v * s + 0.5)
+    end
+    local dx = alignShift(origin[1], w, box.x, box.w, margin) + offsetPx("LOCK_PAD_OFFSET_X")
+    local dy = alignShift(origin[2], h, box.y, box.h, margin) + offsetPx("LOCK_PAD_OFFSET_Y")
+    self.ox = clampShift(dx, w, box.x, box.w)
+    self.oy = clampShift(dy, h, box.y, box.h)
+
     self._text = {}
     self:_buildText()
 end
@@ -481,8 +519,8 @@ end
 function PinPad:_headerRegion()
     local pad = self.px(10)
     return Geom:new{
-        x = self.block_x,
-        y = self.header_top - pad - math.max(0, self.message_raise),
+        x = self.block_x + self.ox,
+        y = self.header_top - pad - math.max(0, self.message_raise) + self.oy,
         w = self.block_w,
         h = self.rule_y - self.header_top + pad + math.max(0, self.message_raise),
     }
@@ -508,6 +546,7 @@ function PinPad:paintTo(bb, x, y)
     else
         bb:paintRect(x, y, w, h, self.bg_color)
     end
+    x, y = x + self.ox, y + self.oy
     if self.panel_color then
         local pn = self.panel
         bb:paintRoundedRect(x + pn.x, y + pn.y, pn.w, pn.h, self.panel_color, pn.r)
@@ -584,6 +623,7 @@ function PinPad:onCloseWidget()
 end
 
 function PinPad:_hit(pos)
+    pos = { x = pos.x - self.ox, y = pos.y - self.oy }
     local function inside(k)
         return math.abs(pos.x - k.cx) <= self.pitch / 2 and math.abs(pos.y - k.cy) <= self.row_h / 2
     end
@@ -604,7 +644,7 @@ function PinPad:showUnlocked(then_fn)
     local r = self.lock_px
     local d = self.dimen
     UIManager:setDirty(self, "ui", Geom:new{
-        x = d.x + math.floor(d.w / 2) - r, y = d.y + self.lock_cy - r,
+        x = d.x + math.floor(d.w / 2) - r + self.ox, y = d.y + self.lock_cy - r + self.oy,
         w = 2 * r, h = 2 * r,
     })
     UIManager:scheduleIn(UNLOCKED_DELAY, function()

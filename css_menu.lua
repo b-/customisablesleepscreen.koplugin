@@ -325,6 +325,88 @@ local function buildLockScreenMenu()
             sub_item_table_func = buildLockBackgroundMenu,
         },
         {
+            text      = _("Pad position and size"),
+            help_text = _("Move and scale the PIN pad. Choose where it is anchored, then nudge it with the horizontal and vertical offsets."),
+            enabled_func = lockOn,
+            sub_item_table = {
+                {
+                    text      = _("Position"),
+                    help_text = _("Where the PIN pad is anchored on the screen. Centre is the default."),
+                    sub_item_table = buildNumericMenu("LOCK_PAD_ORIGIN", {
+                        { text = _("Centre"),       val = "center" },
+                        { text = _("Top"),          val = "n"      },
+                        { text = _("Top right"),    val = "ne"     },
+                        { text = _("Right"),        val = "e"      },
+                        { text = _("Bottom right"), val = "se"     },
+                        { text = _("Bottom"),       val = "s"      },
+                        { text = _("Bottom left"),  val = "sw"     },
+                        { text = _("Left"),         val = "w"      },
+                        { text = _("Top left"),     val = "nw"     },
+                    }),
+                },
+                {
+                    text      = _("Horizontal offset"),
+                    keep_menu_open = true,
+                    mandatory_func = function() return tostring(getSetting("LOCK_PAD_OFFSET_X")) end,
+                    callback = function(touchmenu_instance)
+                        createSpinDialog(_("Horizontal offset"), getSetting("LOCK_PAD_OFFSET_X"), -400, 400, 5,
+                            function(val)
+                                PluginStore:saveSetting(SETTINGS.LOCK_PAD_OFFSET_X, val)
+                                refresh(touchmenu_instance)
+                            end,
+                            _("Move the pad left (negative) or right (positive) from its position."),
+                            nil, 25)
+                    end,
+                },
+                {
+                    text      = _("Vertical offset"),
+                    keep_menu_open = true,
+                    mandatory_func = function() return tostring(getSetting("LOCK_PAD_OFFSET_Y")) end,
+                    callback = function(touchmenu_instance)
+                        createSpinDialog(_("Vertical offset"), getSetting("LOCK_PAD_OFFSET_Y"), -400, 400, 5,
+                            function(val)
+                                PluginStore:saveSetting(SETTINGS.LOCK_PAD_OFFSET_Y, val)
+                                refresh(touchmenu_instance)
+                            end,
+                            _("Move the pad up (negative) or down (positive) from its position."),
+                            nil, 25)
+                    end,
+                },
+                {
+                    text      = _("Scale"),
+                    keep_menu_open = true,
+                    mandatory_func = function() return string.format("%d%%", getSetting("LOCK_PAD_SCALE")) end,
+                    callback = function(touchmenu_instance)
+                        createSpinDialog(_("Scale (%)"), getSetting("LOCK_PAD_SCALE"), 50, 150, 5,
+                            function(val)
+                                PluginStore:saveSetting(SETTINGS.LOCK_PAD_SCALE, val)
+                                refresh(touchmenu_instance)
+                            end,
+                            _("How large the PIN pad is, as a percentage of the default size."),
+                            nil, 10)
+                    end,
+                },
+                {
+                    text      = _("Reset position and size"),
+                    help_text = _("Put the PIN pad back in the centre at the default size."),
+                    keep_menu_open = true,
+                    enabled_func = function()
+                        return getSetting("LOCK_PAD_ORIGIN") ~= USER_CONFIG.LOCK_PAD_ORIGIN
+                            or getSetting("LOCK_PAD_OFFSET_X") ~= USER_CONFIG.LOCK_PAD_OFFSET_X
+                            or getSetting("LOCK_PAD_OFFSET_Y") ~= USER_CONFIG.LOCK_PAD_OFFSET_Y
+                            or getSetting("LOCK_PAD_SCALE") ~= USER_CONFIG.LOCK_PAD_SCALE
+                    end,
+                    callback = function(touchmenu_instance)
+                        PluginStore:saveSetting(SETTINGS.LOCK_PAD_ORIGIN, USER_CONFIG.LOCK_PAD_ORIGIN)
+                        PluginStore:saveSetting(SETTINGS.LOCK_PAD_OFFSET_X, USER_CONFIG.LOCK_PAD_OFFSET_X)
+                        PluginStore:saveSetting(SETTINGS.LOCK_PAD_OFFSET_Y, USER_CONFIG.LOCK_PAD_OFFSET_Y)
+                        PluginStore:saveSetting(SETTINGS.LOCK_PAD_SCALE, USER_CONFIG.LOCK_PAD_SCALE)
+                        refresh(touchmenu_instance)
+                    end,
+                },
+            },
+        },
+        {
             text      = _("Owner message"),
             help_text = _("A short message shown under the keypad, such as \"If found, call 0123456789\". Up to three lines. Anyone who wakes the device can read it. Leave it empty to show nothing."),
             keep_menu_open = true,

@@ -2270,3 +2270,41 @@ msgid ""
 "Couldn't reset the lock screen: the reset-lock file couldn't be deleted. Is "
 "the storage read-only?"
 msgstr ""
+
+#. ---- Lock screen pad position and size ----
+msgid "Horizontal offset"
+msgstr ""
+
+msgid "How large the PIN pad is, as a percentage of the default size."
+msgstr ""
+
+msgid "Move and scale the PIN pad. Choose where it is anchored, then nudge it with the horizontal and vertical offsets."
+msgstr ""
+
+msgid "Move the pad left (negative) or right (positive) from its position."
+msgstr ""
+
+msgid "Move the pad up (negative) or down (positive) from its position."
+msgstr ""
+
+msgid "Pad position and size"
+msgstr ""
+
+msgid "Put the PIN pad back in the centre at the default size."
+msgstr ""
+
+msgid "Reset position and size"
+msgstr ""
+
+msgid "Scale"
+msgstr ""
+
+msgid "Scale (%)"
+msgstr ""
+
+msgid "Vertical offset"
+msgstr ""
+
+msgid "Where the PIN pad is anchored on the screen. Centre is the default."
+msgstr ""
+
